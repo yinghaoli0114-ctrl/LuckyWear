@@ -1,0 +1,5 @@
+{
+  "name": "LuckyWear AI (灵感穿搭)",
+  "description": "结合八字命理与AI视觉技术的个性化穿搭方案，为您提供每日运势指导与虚拟试衣体验。",
+  "requestFramePermissions": ["camera"]
+}
