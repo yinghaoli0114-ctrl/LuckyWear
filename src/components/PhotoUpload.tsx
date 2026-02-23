@@ -68,7 +68,7 @@ export const PhotoUpload: React.FC<PhotoUploadProps> = ({ onUpload, currentPhoto
         {currentPhoto && !isCapturing ? (
           <img src={currentPhoto} alt="User" className="w-full h-full object-cover grayscale group-hover:grayscale-0 transition-all duration-700" />
         ) : isCapturing ? (
-          <video ref={videoRef} autoPlay playsInline className="w-full h-full object-cover scale-x-[-1]" />
+          <video ref={videoRef} autoPlay playsInline muted className="w-full h-full object-cover scale-x-[-1]" />
         ) : (
           <div className="text-center p-8 space-y-6">
             <div className="w-20 h-20 bg-white/5 rounded-full flex items-center justify-center mx-auto border border-white/10">

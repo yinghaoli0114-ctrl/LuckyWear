@@ -129,6 +129,7 @@ export default function App() {
     if (!fortune || !profile.preferredStyle) return;
     setStep('generating');
     setLoading(true);
+    setError(null);
     try {
       const img = await generateOutfitCollage(fortune, profile.preferredStyle);
       setCollageImage(img);
@@ -137,9 +138,9 @@ export default function App() {
       if (err.message?.includes("quota") || err.message?.includes("429")) {
         setError('API 调用次数超限，请稍后再试 / Quota exceeded, please try again later');
       } else {
-        setError('生成拼贴图失败 / Failed to generate collage');
+        setError('生成拼贴图失败，请重试 / Failed to generate collage, please try again');
       }
-      setStep('dashboard');
+      // Don't immediately switch back to dashboard if we want to show the error
     } finally {
       setLoading(false);
     }
@@ -426,6 +427,25 @@ export default function App() {
                         Merging your celestial alignment with high-fashion aesthetics...
                       </p>
                     </div>
+                  </div>
+                ) : error ? (
+                  <div className="space-y-8 max-w-md mx-auto">
+                    <div className="bg-white/5 border border-white/10 p-8 rounded-[32px] space-y-4">
+                      <h3 className="magazine-title text-4xl text-white/80">生成失败 / FAILED</h3>
+                      <p className="text-white/40 font-serif italic">{error}</p>
+                    </div>
+                    <button
+                      onClick={handleGenerateCollage}
+                      className="w-full bg-white text-black py-6 uppercase tracking-[0.2em] font-bold text-xs hover:bg-white/90 transition-all"
+                    >
+                      重试 / Try Again
+                    </button>
+                    <button
+                      onClick={() => setStep('dashboard')}
+                      className="w-full bg-white/5 border border-white/10 text-white py-6 uppercase tracking-[0.2em] font-bold text-xs hover:bg-white/10 transition-all"
+                    >
+                      返回 / Back
+                    </button>
                   </div>
                 ) : collageImage ? (
                   <motion.div

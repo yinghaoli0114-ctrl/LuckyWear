@@ -1,6 +1,26 @@
 import { GoogleGenAI, Type, GenerateContentResponse } from "@google/genai";
 
-const ai = new GoogleGenAI({ apiKey: process.env.GEMINI_API_KEY || "" });
+let aiInstance: GoogleGenAI | null = null;
+
+function getAI() {
+  if (!aiInstance) {
+    const apiKey = typeof process !== 'undefined' && process.env ? process.env.GEMINI_API_KEY : undefined;
+    
+    if (!apiKey) {
+      console.error("GEMINI_API_KEY is missing from environment variables.");
+      throw new Error("GEMINI_API_KEY is not defined. Please configure it in the environment variables.");
+    }
+    
+    try {
+      aiInstance = new GoogleGenAI({ apiKey });
+      console.log("GoogleGenAI initialized successfully.");
+    } catch (e) {
+      console.error("Failed to initialize GoogleGenAI:", e);
+      throw e;
+    }
+  }
+  return aiInstance;
+}
 
 async function withRetry<T>(fn: () => Promise<T>, retries = 3, delay = 2000): Promise<T> {
   try {
@@ -31,38 +51,63 @@ export interface FortuneAdvice {
 
 export async function analyzeUserPhoto(base64Image: string): Promise<BodyAnalysis> {
   return withRetry(async () => {
+    const ai = getAI();
+    
+    // Extract mimeType from base64 string
+    const mimeTypeMatch = base64Image.match(/^data:(image\/[a-zA-Z+]+);base64,/);
+    const mimeType = mimeTypeMatch ? mimeTypeMatch[1] : "image/jpeg";
+    const base64Data = base64Image.includes(",") ? base64Image.split(",")[1] : base64Image;
+
     const response = await ai.models.generateContent({
       model: "gemini-3-flash-preview",
-      contents: [
-        {
-          parts: [
-            {
-              inlineData: {
-                mimeType: "image/jpeg",
-                data: base64Image.split(",")[1],
-              },
+      contents: {
+        parts: [
+          {
+            inlineData: {
+              mimeType: mimeType,
+              data: base64Data,
             },
-            {
-              text: "Analyze this person's face photo. Identify their skin tone and facial vibe (e.g., elegant, cool, sweet, mature). Return as JSON.",
-            },
-          ],
-        },
-      ],
+          },
+          {
+            text: `Analyze this person's face photo for fashion and style purposes. 
+            1. Identify their skin tone (e.g., Fair, Medium, Tan, Deep).
+            2. Identify their facial "vibe" or aesthetic (e.g., Elegant, Cool, Sweet, Mature, Minimalist).
+            3. Provide a brief, poetic description of their style essence in Chinese.
+            
+            If you cannot clearly see a face, make a best guess based on the overall colors and atmosphere of the photo.
+            Return the result as a JSON object.`,
+          },
+        ],
+      },
       config: {
         responseMimeType: "application/json",
         responseSchema: {
           type: Type.OBJECT,
           properties: {
-            shape: { type: Type.STRING, description: "Not used but kept for compatibility" },
+            shape: { type: Type.STRING, description: "Facial shape or structure" },
             skinTone: { type: Type.STRING, description: "Detected skin tone" },
-            description: { type: Type.STRING, description: "Brief description of facial vibe" },
+            description: { type: Type.STRING, description: "Brief description of facial vibe in Chinese" },
           },
           required: ["shape", "skinTone", "description"],
         },
       },
     });
 
-    return JSON.parse(response.text || "{}");
+    try {
+      const result = JSON.parse(response.text || "{}");
+      return {
+        shape: result.shape || "Standard",
+        skinTone: result.skinTone || "Natural",
+        description: result.description || "气质独特，风格百变 / Unique vibe, versatile style"
+      };
+    } catch (e) {
+      console.error("Failed to parse analysis JSON:", e);
+      return {
+        shape: "Standard",
+        skinTone: "Natural",
+        description: "气质独特，风格百变 / Unique vibe, versatile style"
+      };
+    }
   });
 }
 
@@ -73,10 +118,11 @@ export async function getFortuneAndOutfitAdvice(
   preferredStyle: string
 ): Promise<FortuneAdvice> {
   return withRetry(async () => {
+    const ai = getAI();
     const prompt = `
       User Bazi: ${JSON.stringify(bazi)}
       Today's Bazi: ${JSON.stringify(dailyBazi)}
-      User Vibe: ${JSON.stringify(body)}
+      User Vibe: ${body.description} (Skin Tone: ${body.skinTone})
       Preferred Style: ${preferredStyle}
       
       Based on Chinese Five Elements (Wu Xing) and Bazi theory, calculate today's fortune and provide outfit advice.
@@ -130,24 +176,24 @@ export async function generateOutfitCollage(
   style: string
 ): Promise<string> {
   return withRetry(async () => {
+    const ai = getAI();
     const prompt = `
-      A high-end fashion outfit collage (flat lay) in the style of a Xiaohongshu (RED) or Pinterest post.
-      The background is clean, minimal, and either white, light gray, or a soft tone matching: ${advice.luckyColors.join(", ")}.
+      A high-end fashion outfit collage (flat lay) for a magazine.
+      Style: ${style}.
+      Colors: ${advice.luckyColors.join(", ")}.
+      Key items to include: ${advice.luckyAccessories.join(", ")}.
       
-      Composition:
-      - Center: Main clothing items (top and bottom or a dress) in ${style} style.
-      - Bottom: Matching shoes and a designer bag.
-      - Sides/Corners: Soulful details like ${advice.luckyAccessories.join(", ")}, a bottle of perfume, and jewelry.
-      
-      The items should be neatly arranged as if for a professional fashion magazine spread. 
-      Lighting is soft and even. No people, just the clothing and accessories.
-      Incorporate the lucky colors: ${advice.luckyColors.join(", ")}.
-      The aesthetic is clean, modern, and aspirational.
+      The background should be minimal and clean. 
+      Arrange the clothes and accessories neatly. 
+      No people in the image. 
+      Aesthetic: Modern, chic, and high-fashion.
     `;
 
     const response = await ai.models.generateContent({
       model: "gemini-2.5-flash-image",
-      contents: prompt,
+      contents: {
+        parts: [{ text: prompt }]
+      },
       config: {
         imageConfig: {
           aspectRatio: "3:4",
@@ -156,11 +202,17 @@ export async function generateOutfitCollage(
     });
 
     let imageUrl = "";
-    for (const part of response.candidates?.[0]?.content?.parts || []) {
-      if (part.inlineData) {
-        imageUrl = `data:image/png;base64,${part.inlineData.data}`;
-        break;
+    if (response.candidates?.[0]?.content?.parts) {
+      for (const part of response.candidates[0].content.parts) {
+        if (part.inlineData) {
+          imageUrl = `data:image/png;base64,${part.inlineData.data}`;
+          break;
+        }
       }
+    }
+
+    if (!imageUrl) {
+      throw new Error("No image generated by the model.");
     }
 
     return imageUrl;
